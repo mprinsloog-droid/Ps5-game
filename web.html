@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>BloxRender Sandbox Studio Engine</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        :root {
+            --bg-dark: #1e1e24;
+            --panel-bg: rgba(36, 36, 42, 0.85);
+            --accent-blue: #00a2ff;
+            --text-main: #ffffff;
+            --border-clr: #3a3a42;
+        }
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+        }
+        body, html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: var(--bg-dark);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: var(--text-main);
+        }
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+        /* Top Navigation Bar / Ribbon Menu mimicking Roblox Studio */
+        #studio-ribbon {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 50px;
+            background: var(--panel-bg);
+            border-bottom: 2px solid var(--border-clr);
+            z-index: 10;
+            display: flex;
+            align-items: center;
+            padding: 0 20px;
+            backdrop-filter: blur(10px);
+        }
+        .logo {
+            font-weight: 800;
+            font-size: 1.2rem;
+            letter-spacing: 1px;
+            color: var(--text-main);
+            margin-right: 30px;
+        }
+        .logo span {
+            color: var(--accent-blue);
+        }
+        .ribbon-btn {
+            background: #2e2e38;
+            border: 1px solid var(--border-clr);
+            color: var(--text-main);
+            padding: 6px 14px;
+            margin-right: 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.85rem;
+            font-weight: 600;
+            transition: all 0.2s ease;
+        }
+        .ribbon-btn:hover, .ribbon-btn.active {
+            background: var(--accent-blue);
+            border-color: var(--accent-blue);
+        }
+        /* UI Panels */
+        .studio-panel {
+            position: absolute;
+            background: var(--panel-bg);
+            border: 1px solid var(--border-clr);
+            backdrop-filter: blur(10px);
+            z-index: 10;
+            border-radius: 6px;
+            padding: 15px;
+        }
+        #left-toolbox {
+            top: 70px;
+            left: 20px;
+            width: 240px;
+            max-height: 80%;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .panel-title {
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #8a8a98;
+            border-bottom: 1px solid var(--border-clr);
+            padding-bottom: 5px;
+            font-weight: 700;
+        }
+        .tool-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+        }
+        .grid-item {
+            background: #2a2a35;
+            border: 1px solid var(--border-clr);
+            padding: 10px;
+            text-align: center;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            cursor: pointer;
+        }
+        .grid-item:hover, .grid-item.active {
+            border-color: var(--accent-blue);
+            background: rgba(0, 162, 255, 0.15);
+        }
+        /* Crosshair for Editor/Play Mode center screen positioning */
+        #reticle {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 10px;
+            height: 10px;
+            border: 2px solid #ffffff;
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 5;
+            mix-blend-mode: difference;
+        }
+        /* DualSense Controller On-Screen Overlay HUD */
+        #gamepad-hud {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            width: 320px;
+            background: var(--panel-bg);
+            border: 1px solid var(--border-clr);
+            border-radius: 6px;
+            padding: 12px;
+            z-index: 10;
+            font-size: 0.75rem;
+            backdrop-filter: blur(10px);
+        }
+        .hud-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 4px;
+        }
+        .hud-label { color: #aaa; }
+        .hud-value { font-weight: bold; color: var(--accent-blue); }
+        
+        /* Loading Overlay screen */
+        #loader {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: var(--bg-dark);
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            gap: 15px;
+            transition: opacity 0.5s ease;
+        }
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 5px solid #2a2a35;
+            border-top: 5px solid var(--accent-blue);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="loader">
+        <div class="spinner"></div>
+        <h2>Initializing BloxRender Studio Engine...</h2>
+        <p style="color: #8a8a98;">Connect DualSense Controller via USB or Bluetooth</p>
+    </div>
+
+    <div id="canvas-container"></div>
+    <div id="reticle"></div>
+
+    <div id="studio-ribbon">
+        <div class="logo">ROBLOX<span>STUDIO</span></div>
+        <button class="ribbon-btn active" id="btn-mode" onclick="toggleEngineMode()">MODE: BUILD EDITOR</button>
+        <button class="ribbon-btn" onclick="clearMap()">CLEAR MAP</button>
+        <button class="ribbon-btn" onclick="spawnPresetObstacles()">LOAD PRESETS</button>
+    </div>
+
+    <div class="studio-panel" id="left-toolbox">
+        <div class="panel-title">Material Selector</div>
+        <div class="tool-grid" id="material-selectors">
+            <div class="grid-item active" onclick="setMaterialType('studs')">Plastic Studs</div>
+            <div class="grid-item" onclick="setMaterialType('smooth')">Smooth Plastic</div>
+            <div class="grid-item" onclick="setMaterialType('neon')">Neon Emission</div>
+            <div class="grid-item" onclick="setMaterialType('concrete')">Slate Gray</div>
+        </div>
+        
+        <div class="panel-title">Color Palette</div>
+        <div class="tool-grid">
+            <div class="grid-item" style="background:#ff2d55; color:white;" onclick="setMaterialColor(0xff2d55)">Bright Red</div>
+            <div class="grid-item" style="background:#4cd964; color:black;" onclick="setMaterialColor(0x4cd964)">Bright Green</div>
+            <div class="grid-item" style="background:#007aff; color:white;" onclick="setMaterialColor(0x007aff)">Bright Blue</div>
+            <div class="grid-item" style="background:#ffcc00; color:black;" onclick="setMaterialColor(0xffcc00)">Bright Yellow</div>
+        </div>
+
+        <div class="panel-title" style="margin-top:5px;">Transform Size</div>
+        <div class="tool-grid">
+            <div class="grid-item active" id="size-1" onclick="setBlockScale(2,2,2, 'size-1')">1x1 Block</div>
+            <div class="grid-item" id="size-2" onclick="setBlockScale(4,2,4, 'size-2')">2x2 Plate</div>
+            <div class="grid-item" id="size-3" onclick="setBlockScale(2,8,2, 'size-3')">Pillar Column</div>
+            <div class="grid-item" id="size-4" onclick="setBlockScale(8,1,8, 'size-4')">Floor Panel</div>
+        </div>
+    </div>
+
+    <div id="gamepad-hud">
+        <div class="panel-title" style="margin-bottom: 8px;">PS5 Controller Mapping Mfgs</div>
+        <div class="hud-row"><span class="hud-label">Status:</span><span class="hud-value" id="pad-status">Searching...</span></div>
+        <div class="hud-row"><span class="hud-label">Left Stick (L3):</span><span class="hud-value">Move Character / Cursor</span></div>
+        <div class="hud-row"><span class="hud-label">Right Stick (R3):</span><span class="hud-value">Camera Look Vector</span></div>
+        <div class="hud-row"><span class="hud-label">Cross Button (X):</span><span class="hud-value">Jump Character</span></div>
+        <div class="hud-row"><span class="hud-label">R2 Trigger:</span><span class="hud-value">Place Object (Build Mode)</span></div>
+        <div class="hud-row"><span class="hud-label">L2 Trigger:</span><span class="hud-value">Delete Object Target</span></div>
+        <div class="hud-row"><span class="hud-label">R1 / L1 Bumper:</span><span class="hud-value">Cycle Block Styles / Palettes</span></div>
+        <div class="hud-row"><span class="hud-label">Options Button:</span><span class="hud-value">Swap Edit & Play Loops</span></div>
+    </div>
+
+    <script>
+        // --- CORE APPLICATION ARCHITECTURE ---
+        let scene, camera, renderer, clock;
+        let blocksArray = [];
+        let engineMode = 'edit'; // Alternate 'edit' or 'play' loops
+        let currentMaterialType = 'studs';
+        let currentBlockColor = 0x007aff;
+        let currentScale = new THREE.Vector3(2, 2, 2);
+        
+        // Target/Preview Builder Box Mesh
+        let placementPreviewMesh;
+
+        // Player / Character State System
+        let player = {
+            mesh: null,
+            velocity: new THREE.Vector3(),
+            speed: 14,
+            jumpForce: 15,
+            isGrounded: false,
+            height: 3,
+            radius: 1,
+            rotationY: 0,
+            rotationX: 0
+        };
+
+        // Input Management Configuration
+        let gamepadIndex = null;
+        const keys = { w:false, a:false, s:false, d:false, Space:false }; // Keyboard Fallback setup for debugging
+
+        // Procedural High Fidelity Textures using Canvas Rendering context layers to generate beautiful high resolution textures
+        function createStudTexture(colorHex, type) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 256;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+
+            // Fill Base Block Layer color
+            ctx.fillStyle = colorHex;
+            ctx.fillRect(0, 0, 256, 256);
+
+            if (type === 'studs') {
+                // Procedurally stamp out the iconic Lego/Roblox classic 2.5D top connection cylinder studs
+                ctx.fillStyle = 'rgba(255,255,255,0.15)'; // Lighting highlights
+                ctx.beginPath(); ctx.arc(64, 64, 32, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(192, 64, 32, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(64, 192, 32, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(192, 192, 32, 0, Math.PI * 2); ctx.fill();
+
+                ctx.fillStyle = 'rgba(0,0,0,0.2)'; // Drop shadow rings
+                ctx.beginPath(); ctx.arc(62, 66, 28, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(190, 66, 28, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(62, 194, 28, 0, Math.PI * 2); ctx.fill();
+                ctx.beginPath(); ctx.arc(190, 194, 28, 0, Math.PI * 2); ctx.fill();
+            } else if (type === 'concrete') {
+                // Generate detailed noise mapping arrays
+                for (let i = 0; i < 5000; i++) {
+                    let x = Math.random() * 256;
+                    let y = Math.random() * 256;
+                    let size = Math.random() * 2;
+                    ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.12)';
+                    ctx.fillRect(x, y, size, size);
+                }
+            }
+
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.wrapS = THREE.RepeatWrapping;
+            texture.wrapT = THREE.RepeatWrapping;
+            texture.repeat.set(1, 1);
+            return texture;
+        }
+
+        function getMaterialInstance(colorHex, type) {
+            switch(type) {
+                case 'neon':
+                    return new THREE.MeshBasicMaterial({
+                        color: colorHex,
+                    });
+                case 'smooth':
+                    return new THREE.MeshStandardMaterial({
+                        color: colorHex,
+                        roughness: 0.2,
+                        metalness: 0.1
+                    });
+                case 'concrete':
+                    return new THREE.MeshStandardMaterial({
+                        map: createStudTexture('#7f8c8d', 'concrete'),
+                        roughness: 0.9,
+                        metalness: 0.2
+                    });
+                case 'studs':
+                default:
+                    const hexString = '#' + new THREE.Color(colorHex).getHexString();
+                    return new THREE.MeshStandardMaterial({
+                        map: createStudTexture(hexString, 'studs'),
+                        roughness: 0.4,
+                        metalness: 0.1
+                    });
+            }
+        }
+
+        // --- ENGINE GENERATION LAYOUTS ---
+        function init() {
+            const container = document.getElementById('canvas-container');
+            
+            // Build Context Scene
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x80bfff); // Warm Atmosphere Blue skybox tint
+            scene.fog = new THREE.FogExp2(0x80bfff, 0.007);
+
+            // Configure Matrix Cameras
+            camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 1000);
+            clock = new THREE.Clock();
+
+            // Set up High Fidelity WebGL Renderer with Shadow Maps enabled
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.0;
+            container.appendChild(renderer.domElement);
+
+            // Construct Lighting environments mimicking global lighting setups
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+            scene.add(ambientLight);
+
+            const sunLight = new THREE.DirectionalLight(0xffffff, 1.2);
+            sunLight.position.set(60, 100, 40);
+            sunLight.castShadow = true;
+            sunLight.shadow.mapSize.width = 2048;
+            sunLight.shadow.mapSize.height = 2048;
+            sunLight.shadow.camera.near = 0.5;
+            sunLight.shadow.camera.far = 500;
+            const d = 100;
+            sunLight.shadow.camera.left = -d;
+            sunLight.shadow.camera.right = d;
+            sunLight.shadow.camera.top = d;
+            sunLight.shadow.camera.bottom = -d;
+            sunLight.shadow.bias = -0.0005;
+            scene.add(sunLight);
+
+            // Roblox Baseplate System Design Setup
+            const baseplateGeo = new THREE.BoxGeometry(400, 4, 400);
+            const baseplateMat = new THREE.MeshStandardMaterial({
+                map: createStudTexture('#27ae60', 'studs'), // Famous Classic Green Roblox Spawn Baseplate
+                roughness: 0.6,
+                metalness: 0.1
+            });
+            baseplateMat.map.repeat.set(50, 50); // Scale texture repeat layout
+            const baseplate = new THREE.Mesh(baseplateGeo, baseplateMat);
+            baseplate.position.y = -2;
+            baseplate.receiveShadow = true;
+            scene.add(baseplate);
+            blocksArray.push(baseplate); // Attach to raycast geometry tracking pipelines
+
+            // Create Avatar Instance Object representing the User Client
+            const playerGeo = new THREE.BoxGeometry(player.radius * 2, player.height, player.radius * 2);
+            const playerMat = new THREE.MeshStandardMaterial({ color: 0xe74c3c, roughness: 0.5 });
+            player.mesh = new THREE.Mesh(playerGeo, playerMat);
+            player.mesh.position.set(0, player.height / 2, 0);
+            player.mesh.castShadow = true;
+            player.mesh.visible = false; // Hidden inside primary First-Person View loop configuration
+            scene.add(player.mesh);
+
+            // Construct Preview Cursor Blueprint wireframe layout matrix
+            const previewGeo = new THREE.BoxGeometry(1, 1, 1);
+            const previewMat = new THREE.MeshBasicMaterial({
+                color: 0x00ff00,
+                transparent: true,
+                opacity: 0.4,
+                wireframe: false
+            });
+            placementPreviewMesh = new THREE.Mesh(previewGeo, previewMat);
+            scene.add(placementPreviewMesh);
+
+            // Setup Event Handlers
+            window.addEventListener('resize', onWindowResize, false);
+            setupInputFallbacks();
+            spawnPresetObstacles();
+
+            // Clear loading display mask screen overlay completely
+            setTimeout(() => {
+                const loader = document.getElementById('loader');
+                loader.style.opacity = 0;
+                setTimeout(() => loader.style.display = 'none', 500);
+            }, 1000);
+
+            // Launch Active Animation Loop cycles
+            animate();
+        }
+
+        // --- PRESET PROCEDURAL ENGINE BUILDERS ---
+        function spawnPresetObstacles() {
+            // Generates complex platform geometry configurations mimicking standard high obstacle parkour templates
+            const configurations = [
+                { pos: [0, 4, -20], scale: [10, 8, 10], col: 0x95a5a6, mat: 'concrete' },
+                { pos: [-15, 6, -40], scale: [6, 12, 6], col: 0x3498db, mat: 'studs' },
+                { pos: [15, 10, -40], scale: [6, 20, 6], col: 0xe67e22, mat: 'studs' },
+                { pos: [0, 16, -60], scale: [12, 2, 12], col: 0x9b59b6, mat: 'smooth' },
+                // Neon Stairway tracks
+                { pos: [0, 2, -10], scale: [4, 1, 4], col: 0x00ffcc, mat: 'neon' },
+                { pos: [0, 4, -14], scale: [4, 1, 4], col: 0x00ffcc, mat: 'neon' },
+                { pos: [0, 6, -18], scale: [4, 1, 4], col: 0x00ffcc, mat: 'neon' },
+            ];
+
+            configurations.forEach(cfg => {
+                createBlock(new THREE.Vector3(...cfg.pos), new THREE.Vector3(...cfg.scale), cfg.col, cfg.mat);
+            });
+        }
+
+        function createBlock(position, scale, colorHex, materialType) {
+            const geo = new THREE.BoxGeometry(1, 1, 1);
+            const mat = getMaterialInstance(colorHex, materialType);
+            const mesh = new THREE.Mesh(geo, mat);
+            
+            mesh.scale.copy(scale);
+            mesh.position.copy(position);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            
+            // Track block custom properties for runtime processing and deletion operations
+            mesh.userData = { materialType: materialType, colorHex: colorHex };
+
+            scene.add(mesh);
+            blocksArray.push(mesh);
+            return mesh;
+        }
+
+        // --- CONTROLLER PIPELINE (GAMEPAD API LOOP ENGINE) ---
+        window.addEventListener("gamepadconnected", (e) => {
+            gamepadIndex = e.gamepad.index;
+            document.getElementById('pad-status').textContent = "DualSense Connected!";
+            document.getElementById('pad-status').style.color = "#4cd964";
+        });
+
+        window.addEventListener("gamepaddisconnected", (e) => {
+            if (gamepadIndex === e.gamepad.index) {
+                gamepadIndex = null;
+                document.getElementById('pad-status').textContent = "Disconnected";
+                document.getElementById('pad-status').style.color = "#ff2d55";
+            }
+        });
+
+        // Debug Keyboard fallbacks for remote desktop or terminal development setups
+        function setupInputFallbacks() {
+            window.addEventListener('keydown', (e) => {
+                if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.w = true;
+                if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.a = true;
+                if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.s = true;
+                if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.d = true;
+                if (e.code === 'Space') keys.Space = true;
+                if (e.code === 'KeyE') handlePrimaryConstructionAction();
+                if (e.code === 'KeyQ') handleDeletionAction();
+                if (e.code === 'KeyR') toggleEngineMode();
+            });
+            window.addEventListener('keyup', (e) => {
+                if (e.code === 'KeyW' || e.code === 'ArrowUp') keys.w = false;
+                if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.a = false;
+                if (e.code === 'KeyS' || e.code === 'ArrowDown') keys.s = false;
+                if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.d = false;
+                if (e.code === 'Space') keys.Space = false;
+            });
+        }
+
+        // --- SELECTION MUTATORS ---
+        function setMaterialType(type) {
+            currentMaterialType = type;
+            const elements = document.querySelectorAll('#material-selectors .grid-item');
+            elements.forEach(el => el.classList.remove('active'));
+            event.target.classList.add('active');
+        }
+
+        function setMaterialColor(hex) {
+            currentBlockColor = hex;
+        }
+
+        function setBlockScale(x, y, z, id) {
+            currentScale.set(x, y, z);
+            for(let i=1; i<=4; i++) document.getElementById('size-'+i).classList.remove('active');
+            document.getElementById(id).classList.add('active');
+        }
+
+        function toggleEngineMode() {
+            if (engineMode === 'edit') {
+                engineMode = 'play';
+                document.getElementById('btn-mode').textContent = "MODE: HERO SURVIVAL";
+                document.getElementById('btn-mode').style.background = "#e74c3c";
+                placementPreviewMesh.visible = false;
+                player.mesh.visible = false;
+            } else {
+                engineMode = 'edit';
+                document.getElementById('btn-mode').textContent = "MODE: BUILD EDITOR";
+                document.getElementById('btn-mode').style.background = "var(--accent-blue)";
+                placementPreviewMesh.visible = true;
+            }
+        }
+
+        function clearMap() {
+            // Safely clear scene structures while ensuring core structural layers like the baseplate remain untouched
+            for (let i = blocksArray.length - 1; i > 0; i--) {
+                scene.remove(blocksArray[i]);
+            }
+            blocksArray = [blocksArray[0]];
+        }
+
+        // --- CORE MATH RAYCASTING PIPELINES ---
+        let canInteractGamepad = true; // Rate limits inputs via controller poll limits to prevent rapid double execution frames
+        
+        function processRaycastExecution() {
+            // Projects vector ray directly forward from screen/camera vector paths
+            const raycaster = new THREE.Raycaster();
+            
+            if (engineMode === 'edit') {
+                // Raycast out from camera center screen forward vector position
+                raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+            } else {
+                // Play Mode utilizes look-at point vector layouts
+                raycaster.set(player.mesh.position, new THREE.Vector3(0, -1, 0));
+            }
+
+            const intersects = raycaster.intersectObjects(blocksArray);
+
+            if (intersects.length > 0) {
+                const hit = intersects[0];
+                
+                if (engineMode === 'edit') {
+                    // Lock dimensions to grid parameters mimicking traditional snapping tools
+                    placementPreviewMesh.scale.copy(currentScale);
+                    
+                    // Determine safe position coordinate calculation offsets relative to surface faces hit
+                    const normal = hit.face.normal.clone();
+                    const positionTarget = hit.point.clone().add(normal.clone().multiplyScalar(0.5));
+                    
+                    // Core block snap align grid operations
+                    let snappedX = Math.floor((positionTarget.x + (currentScale.x % 2 === 0 ? 0 : 0.5)) / 2) * 2 + (currentScale.x % 2 === 0 ? 0 : 1);
+                    let snappedY = Math.floor((positionTarget.y + (currentScale.y % 2 === 0 ? 0 : 0.5)) / 2) * 2 + (currentScale.y % 2 === 0 ? 0 : 1);
+                    let snappedZ = Math.floor((positionTarget.z + (currentScale.z % 2 === 0 ? 0 : 0.5)) / 2) * 2 + (currentScale.z % 2 === 0 ? 0 : 1);
+                    
+                    // Dynamic vertical adjustment tracking constraints
+                    snappedY = hit.object.position.y + (hit.object.scale.y / 2) + (currentScale.y / 2);
+
+                    placementPreviewMesh.position.set(snappedX, snappedY, snappedZ);
+                    return { targetPos: new THREE.Vector3(snappedX, snappedY, snappedZ), targetObject: hit.object };
+                }
+                return { targetObject: hit.object };
+            }
+            return null;
+        }
+
+        function handlePrimaryConstructionAction() {
+            const data = processRaycastExecution();
+            if (data && data.targetPos) {
+                createBlock(data.targetPos, currentScale.clone(), currentBlockColor, currentMaterialType);
+            }
+        }
+
+        function handleDeletionAction() {
+            const data = processRaycastExecution();
+            // Prevents critical system crashes by intercepting attempts to break the primary baseline map grid layer
+            if (data && data.targetObject && data.targetObject !== blocksArray[0]) {
+                scene.remove(data.targetObject);
+                const index = blocksArray.indexOf(data.targetObject);
+                if (index > -1) blocksArray.splice(index, 1);
+            }
+        }
+
+        // --- ENGINE RENDERING CYCLE PIPELINES ---
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const delta = Math.min(clock.getDelta(), 0.1); // Clamp timeline jumps during low-frame rendering drops
+            
+            // 1. READ CONTROLLER POLLING INPUT MATRICES
+            let moveX = 0;
+            let moveZ = 0;
+            let lookX = 0;
+            let lookY = 0;
+            let jumpPressed = false;
+            let actionBuild = false;
+            let actionDelete = false;
+            let modeToggle = false;
+
+            // Map Keyboard tracking variables into operational pipelines
+            if (keys.w) moveZ = -1;
+            if (keys.s) moveZ = 1;
+            if (keys.a) moveX = -1;
+            if (keys.d) moveX = 1;
+            if (keys.Space) jumpPressed = true;
+
+            // Query browser for connected Sony DualSense Engine controllers
+            if (gamepadIndex !== null) {
+                const gp = navigator.getGamepads()[gamepadIndex];
+                if (gp) {
+                    // Left Analog Stick Deadzone filter evaluations
+                    if (Math.abs(gp.axes[0]) > 0.15) moveX = gp.axes[0];
+                    if (Math.abs(gp.axes[1]) > 0.15) moveZ = gp.axes[1];
+
+                    // Right Analog Stick Camera Look Vectors Deadzone filters
+                    if (Math.abs(gp.axes[2]) > 0.15) lookX = gp.axes[2];
+                    if (Math.abs(gp.axes[3]) > 0.15) lookY = gp.axes[3];
+
+                    // Button Array mappings mapped explicitly to PS5 specifications
+                    if (gp.buttons[0].pressed) jumpPressed = true;       // Cross Button (X)
+                    if (gp.buttons[7].value > 0.1) actionBuild = true;    // R2 Trigger Pressure
+                    if (gp.buttons[6].value > 0.1) actionDelete = true;   // L2 Trigger Pressure
+                    if (gp.buttons[9].pressed) modeToggle = true;         // Options Button Menu
+
+                    // Cycle materials using bumper triggers
+                    if (gp.buttons[5].pressed && canInteractGamepad) { // R1 Button
+                        canInteractGamepad = false;
+                        cycleMaterialSelection(1);
+                        setTimeout(() => canInteractGamepad = true, 250);
+                    }
+                    if (gp.buttons[4].pressed && canInteractGamepad) { // L1 Button
+                        canInteractGamepad = false;
+                        cycleMaterialSelection(-1);
+                        setTimeout(() => canInteractGamepad = true, 250);
+                    }
+                }
+            }
+
+            // Continuous Button Trigger Throttle tracking
+            if (modeToggle && canInteractGamepad) {
+                canInteractGamepad = false;
+                toggleEngineMode();
+                setTimeout(() => canInteractGamepad = true, 400);
+            }
+            if (actionBuild && canInteractGamepad && engineMode === 'edit') {
+                canInteractGamepad = false;
+                handlePrimaryConstructionAction();
+                setTimeout(() => canInteractGamepad = true, 200);
+            }
+            if (actionDelete && canInteractGamepad && engineMode === 'edit') {
+                canInteractGamepad = false;
+                handleDeletionAction();
+                setTimeout(() => canInteractGamepad = true, 200);
+            }
+
+            // 2. CAMERA AND LOOK VECTOR TRANSFORMS
+            const sensitivity = 2.2;
+            player.rotationY -= lookX * sensitivity * delta;
+            player.rotationX -= lookY * sensitivity * delta;
+            player.rotationX = Math.max(-Math.PI / 2.2, Math.min(Math.PI / 2.2, player.rotationX)); // Clamp horizon flips
+
+            player.mesh.rotation.y = player.rotationY;
+
+            // 3. PHYSICAL MOVEMENT AND COLLISION ENGINE
+            // Create Direction vectors matching camera orientation projection transformations
+            const forward = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), player.rotationY).normalize();
+            const side = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), player.rotationY).normalize();
+            const moveVector = forward.multiplyScalar(moveZ).add(side.multiplyScalar(moveX));
+
+            if (moveVector.length() > 1) moveVector.normalize();
+
+            // Apply constant planetary gravity calculations to vectors per standard physics environments
+            player.velocity.y -= 32 * delta; 
+            player.velocity.x = moveVector.x * player.speed;
+            player.velocity.z = moveVector.z * player.speed;
+
+            // Update player transformation state bounding values
+            player.mesh.position.x += player.velocity.x * delta;
+            player.mesh.position.y += player.velocity.y * delta;
+            player.mesh.position.z += player.velocity.z * delta;
+
+            // Evaluate AABB Floor collision calculations across object bounding trees
+            player.isGrounded = false;
+            const playerPos = player.mesh.position;
+
+            for (let i = 0; i < blocksArray.length; i++) {
+                const block = blocksArray[i];
+                
+                // Establish bounding box configurations
+                const minX = block.position.x - block.scale.x / 2 - player.radius;
+                const maxX = block.position.x + block.scale.x / 2 + player.radius;
+                const minZ = block.position.z - block.scale.z / 2 - player.radius;
+                const maxZ = block.position.z + block.scale.z / 2 + player.radius;
+                
+                const minY = block.position.y - block.scale.y / 2 - player.height;
+                const maxY = block.position.y + block.scale.y / 2;
+
+                // Evaluate collision intersection matrices
+                if (playerPos.x > minX && playerPos.x < maxX &&
+                    playerPos.z > minZ && playerPos.z < maxZ &&
+                    playerPos.y >= minY && playerPos.y <= maxY + 0.1) {
+                    
+                    // Ground containment confirmation check
+                    if (player.velocity.y <= 0 && playerPos.y >= maxY - 0.5) {
+                        player.mesh.position.y = maxY;
+                        player.velocity.y = 0;
+                        player.isGrounded = true;
+                    }
+                }
+            }
+
+            if (player.isGrounded && jumpPressed) {
+                player.velocity.y = player.jumpForce;
+                player.isGrounded = false;
+            }
+
+            // Boundary fall reset safety checks
+            if (player.mesh.position.y < -40) {
+                player.mesh.position.set(0, 15, 0);
+                player.velocity.set(0, 0, 0);
+            }
+
+            // 4. SYNC VIEW CAMERA MATRICES
+            if (engineMode === 'edit') {
+                // Free Flight Construction camera rig
+                camera.position.copy(player.mesh.position);
+                camera.position.y += player.height / 2; // Position perspective level inside the head matrix
+                
+                const targetRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(player.rotationX, player.rotationY, 0, 'YXZ'));
+                camera.quaternion.copy(targetRotation);
+                
+                // Fire dynamic raycast tracking updates to draw placement previews on grid target intersections
+                processRaycastExecution();
+            } else {
+                // Third Person Follow Action Rig camera tracking
+                const targetRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(player.rotationX, player.rotationY, 0, 'YXZ'));
+                const cameraOffset = new THREE.Vector3(0, 4, 15).applyQuaternion(targetRotation);
+                
+                camera.position.copy(player.mesh.position).add(cameraOffset);
+                camera.lookAt(player.mesh.position.clone().add(new THREE.Vector3(0, 1.5, 0)));
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        function cycleMaterialSelection(dir) {
+            const mats = ['studs', 'smooth', 'neon', 'concrete'];
+            let index = mats.indexOf(currentMaterialType);
+            index = (index + dir + mats.length) % mats.length;
+            setMaterialType(mats[index]);
+        }
+
+        // Initialize and instantiate the application viewport engine layer
+        window.onload = init;
+    </script>
+</body>
+</html>
